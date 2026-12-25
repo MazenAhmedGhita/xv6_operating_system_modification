@@ -64,10 +64,6 @@ OBJDUMP = $(TOOLPREFIX)objdump
 DETFLAGS = -ffile-prefix-map=$(CURDIR)=.
 
 CFLAGS = -Wall -Werror -Wno-unknown-attributes -O -fno-omit-frame-pointer -ggdb -gdwarf-2
-SCHEDULER ?= PRIORITY
-ifeq ($(SCHEDULER),PRIORITY)
-CFLAGS += -DSCHED_PRIORITY
-endif
 CFLAGS += $(DETFLAGS)
 CFLAGS += -march=rv64gc
 CFLAGS += -std=gnu99
@@ -158,7 +154,6 @@ UPROGS=\
 	$U/_find\
 	$U/_getppidtest\
 	$U/_uptime\
-	$U/_priotest\
 
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)
