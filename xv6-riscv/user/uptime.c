@@ -19,3 +19,4 @@ main(int argc, char *argv[])
   printf("uptime: %d ticks\n", ticks);
   exit(0);
 }
+
