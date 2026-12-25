@@ -44,5 +44,3 @@ entry("pause");
 entry("uptime");
 entry("sync");
 entry("getppid");
-entry("setpriority");
-entry("getpriority");
