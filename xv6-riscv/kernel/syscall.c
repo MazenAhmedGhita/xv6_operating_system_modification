@@ -104,6 +104,8 @@ extern uint64 sys_mkdir(void);
 extern uint64 sys_close(void);
 extern uint64 sys_sync(void);
 extern uint64 sys_getppid(void);
+extern uint64 sys_getptable(void);
+extern uint64 sys_datetime(void);
 
 // An array mapping syscall numbers from syscall.h
 // to the function that handles the system call.
@@ -131,7 +133,9 @@ static uint64 (*syscalls[])(void) = {
   [SYS_mkdir]   = sys_mkdir,
   [SYS_close]   = sys_close,
   [SYS_sync]    = sys_sync,
-  [SYS_getppid] = sys_getppid,
+  [SYS_getptable] = sys_getptable,
+  [SYS_getppid]   = sys_getppid,
+  [SYS_datetime]  = sys_datetime,
   // clang-format on
 };
 
@@ -150,4 +154,18 @@ syscall(void)
     printk("%d %s: unknown sys call %d\n", p->pid, p->name, num);
     p->trapframe->a0 = -1;
   }
+
+
+  
+
+}
+uint64
+sys_getptable(void)
+{
+  int nproc;
+  uint64 addr;
+
+  argint(0, &nproc);
+  argaddr(1, &addr);
+  return getptable(nproc, addr);
 }
