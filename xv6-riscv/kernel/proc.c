@@ -124,7 +124,6 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
-  p->priority = PRIORITY_DEFAULT;
 
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
@@ -168,7 +167,6 @@ freeproc(struct proc *p)
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
-  p->priority = PRIORITY_DEFAULT;
   p->state = UNUSED;
 }
 
@@ -260,19 +258,14 @@ growproc(int n)
 int
 kfork(void)
 {
-  int i, pid, parent_prio;
+  int i, pid;
   struct proc *np;
   struct proc *p = myproc();
-
-  acquire(&p->lock);
-  parent_prio = p->priority;
-  release(&p->lock);
 
   // Allocate process.
   if ((np = allocproc()) == 0) {
     return -1;
   }
-  np->priority = parent_prio;
 
   // Copy user memory from parent to child.
   if (uvmcopy(p->pagetable, np->pagetable, p->sz) < 0) {
@@ -437,9 +430,6 @@ scheduler(void)
 {
   struct proc *p;
   struct cpu *c = mycpu();
-#ifdef SCHED_PRIORITY
-  int last_idx = 0;
-#endif
 
   c->proc = 0;
   for (;;) {
@@ -452,49 +442,6 @@ scheduler(void)
     intr_off();
 
     int found = 0;
-#ifdef SCHED_PRIORITY
-    struct proc *best = 0;
-    int best_prio = -1;
-    int i;
-
-    for (i = 0; i < NPROC; i++) {
-      int idx = (last_idx + 1 + i) % NPROC;
-      p = &proc[idx];
-      acquire(&p->lock);
-      if (p->state == RUNNABLE) {
-        if (best == 0 || p->priority > best_prio) {
-          best = p;
-          best_prio = p->priority;
-        }
-      }
-      release(&p->lock);
-    }
-
-    if (best != 0) {
-      acquire(&best->lock);
-      if (best->state == RUNNABLE) {
-        last_idx = (int)(best - proc);
-        // Switch to chosen process.  It is the process's job
-        // to release its lock and then reacquire it
-        // before jumping back to us.
-        best->state = RUNNING;
-        c->proc = best;
-        swtch(&c->context, &best->context);
-
-        // Don't re-enable interrupts on release.
-        mycpu()->intena = 0;
-
-        // Process is done running for now.
-        // It should have changed its p->state before coming back.
-        c->proc = 0;
-        found = 1;
-      } else {
-        release(&best->lock);
-        continue;
-      }
-      release(&best->lock);
-    }
-#else
     for (p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
       if (p->state == RUNNABLE) {
@@ -515,7 +462,6 @@ scheduler(void)
       }
       release(&p->lock);
     }
-#endif
     if (found == 0) {
       // nothing to run; stop running on this core until an interrupt.
       asm volatile("wfi");
@@ -686,75 +632,6 @@ kgetppid(void)
     ppid = p->parent->pid;
   release(&wait_lock);
   return ppid;
-}
-
-int
-ksetpriority(int pid, int priority)
-{
-  struct proc *p;
-  struct proc *cur = myproc();
-
-  if (priority < PRIORITY_MIN || priority > PRIORITY_MAX)
-    return -1;
-
-  if (pid == 0)
-    pid = cur->pid;
-
-  for (p = proc; p < &proc[NPROC]; p++) {
-    acquire(&p->lock);
-    if (p->state != UNUSED && p->pid == pid) {
-      p->priority = priority;
-      release(&p->lock);
-      return 0;
-    }
-    release(&p->lock);
-  }
-  return -1;
-}
-
-int
-kgetpriority(int pid)
-{
-  struct proc *p;
-  struct proc *cur = myproc();
-  int prio;
-
-  if (pid == 0)
-    pid = cur->pid;
-
-  for (p = proc; p < &proc[NPROC]; p++) {
-    acquire(&p->lock);
-    if (p->state != UNUSED && p->pid == pid) {
-      prio = p->priority;
-      release(&p->lock);
-      return prio;
-    }
-    release(&p->lock);
-  }
-  return -1;
-}
-
-int
-higher_priority_runnable(struct proc *cur)
-{
-  struct proc *p;
-  int cur_prio;
-
-  acquire(&cur->lock);
-  cur_prio = cur->priority;
-  release(&cur->lock);
-
-  for (p = proc; p < &proc[NPROC]; p++) {
-    if (p == cur)
-      continue;
-    acquire(&p->lock);
-    if (p->state == RUNNABLE && p->priority > cur_prio) {
-      release(&p->lock);
-      return 1;
-    }
-    release(&p->lock);
-  }
-  return 0;
 }
 
 void
