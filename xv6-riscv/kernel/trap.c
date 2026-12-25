@@ -81,9 +81,15 @@ usertrap(void)
   if (killed(p))
     kexit(-1);
 
-  // give up the CPU if this is a timer interrupt.
+  // give up the CPU if this is a timer interrupt, or if a higher-priority
+  // process has become runnable under priority-based scheduling.
+#ifdef SCHED_PRIORITY
+  if (which_dev == 2 || higher_priority_runnable(p))
+    yield();
+#else
   if (which_dev == 2)
     yield();
+#endif
 
   prepare_return();
 
