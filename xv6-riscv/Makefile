@@ -81,9 +81,9 @@ CFLAGS += -fno-builtin-printf -fno-builtin-fprintf -fno-builtin-vprintf
 CFLAGS += -I.
 CFLAGS += $(shell $(CC) -fno-stack-protector -E -x c /dev/null >/dev/null 2>&1 && echo -fno-stack-protector)
 
-# Scheduling policy selection (FCFS or RR)
+# Scheduling policy selection (FCFS, PRIORITY, or RR)
 ifndef SCHEDULER
-SCHEDULER := FCFS
+SCHEDULER := PRIORITY
 endif
 CFLAGS += -DSCHED_$(SCHEDULER)
 
@@ -158,6 +158,7 @@ UPROGS=\
 	$U/_dorphan\
 	$U/_sync\
 	$U/_fcfstest\
+	$U/_priotest\
 
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)
