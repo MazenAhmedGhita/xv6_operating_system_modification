@@ -4,7 +4,9 @@
 #include "riscv.h"
 #include "spinlock.h"
 #include "proc.h"
+#include "pstat.h"
 #include "defs.h"
+
 
 struct cpu cpus[NCPU];
 
@@ -700,4 +702,46 @@ procdump(void)
     printk("%d %s %s", p->pid, state, p->name);
     printk("\n");
   }
+}
+int
+getptable(int nproc, uint64 addr)
+{
+  struct proc *p;
+  struct procinfo info;
+  int count = 0;
+
+  if(nproc < 1)
+    return 0;
+
+  for(p = proc; p < &proc[NPROC] && count < nproc; p++){
+    // wait_lock protects p->parent; take it before p->lock.
+    acquire(&wait_lock);
+    acquire(&p->lock);
+    if(p->state == UNUSED){
+      release(&p->lock);
+      release(&wait_lock);
+      continue;
+    }
+    memset(&info, 0, sizeof(info));
+    info.pid = p->pid;
+    info.ppid = p->parent ? p->parent->pid : 0;
+    info.state = p->state;
+    info.sz = p->sz;
+    safestrcpy(info.name, p->name, sizeof(info.name));
+    release(&p->lock);
+    release(&wait_lock);
+
+    // Copy out only after releasing the locks.
+    if(either_copyout(1, addr + count * sizeof(info), &info, sizeof(info)) < 0)
+      return 0;
+    count++;
+  }
+
+  // An UNUSED entry marks the end of the list.
+  if(count < nproc){
+    memset(&info, 0, sizeof(info));
+    if(either_copyout(1, addr + count * sizeof(info), &info, sizeof(info)) < 0)
+      return 0;
+  }
+  return 1;
 }

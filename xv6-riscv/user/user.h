@@ -1,8 +1,9 @@
 #define SBRK_ERROR ((char *)-1)
-
+struct procinfo;
 struct stat;
 
 // system calls
+int getptable(int, struct procinfo*);
 int fork(void);
 int exit(int) __attribute__((noreturn));
 int wait(int *);

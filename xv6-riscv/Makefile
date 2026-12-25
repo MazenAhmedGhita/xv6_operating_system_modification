@@ -153,6 +153,7 @@ UPROGS=\
 	$U/_sync\
 	$U/_cp\
 	$U/_diff\
+	$U/_ps\	
 
 
 fs.img: mkfs/mkfs README $(UPROGS)
