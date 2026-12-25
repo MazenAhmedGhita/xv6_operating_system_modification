@@ -37,6 +37,7 @@ test_priority_order(void)
              getpid(), getpriority(0));
       exit(0);
     }
+    setpriority(pid, prios[i]);
   }
 
   for (int i = 0; i < 3; i++)
@@ -63,6 +64,7 @@ test_preemption(void)
            getpriority(0));
     exit(0);
   }
+  setpriority(low, 20);
 
   // Let LOW start running on the CPU before spawning HIGH.
   pause(3);
@@ -81,6 +83,7 @@ test_preemption(void)
            getpriority(0));
     exit(0);
   }
+  setpriority(high, 80);
 
   wait(0);
   wait(0);
