@@ -89,6 +89,8 @@ struct proc {
   int xstate;           // Exit status to be returned to parent's wait
   int pid;              // Process ID
   uint ctime;           // Process creation time (in ticks)
+  int priority;         // Process priority (higher value = higher priority)
+  uint64 last_sched;    // Sequence number of last time scheduled (for tie-breaking)
 
   // wait_lock must be held when using this:
   struct proc *parent; // Parent process
