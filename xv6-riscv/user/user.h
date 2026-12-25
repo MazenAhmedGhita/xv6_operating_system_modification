@@ -1,6 +1,7 @@
 #define SBRK_ERROR ((char *)-1)
 struct procinfo;
 struct stat;
+struct datetime;
 
 // system calls
 int getptable(int, struct procinfo*);
@@ -26,6 +27,7 @@ char *sys_sbrk(int, int);
 int pause(int);
 int uptime(void);
 int sync(void);
+int datetime(struct datetime*);
 
 // ulib.c
 int stat(const char *, struct stat *);
