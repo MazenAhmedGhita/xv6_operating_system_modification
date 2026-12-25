@@ -110,6 +110,13 @@ static struct proc *
 allocproc(void)
 {
   struct proc *p;
+  uint ctime;
+
+  // Read ticks before acquiring p->lock to respect lock ordering
+  // (clockintr acquires tickslock before wakeup acquires p->lock).
+  acquire(&tickslock);
+  ctime = ticks;
+  release(&tickslock);
 
   for (p = proc; p < &proc[NPROC]; p++) {
     acquire(&p->lock);
@@ -124,6 +131,7 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
+  p->ctime = ctime;
 
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
@@ -163,6 +171,7 @@ freeproc(struct proc *p)
   p->pagetable = 0;
   p->sz = 0;
   p->pid = 0;
+  p->ctime = 0;
   p->name[0] = 0;
   p->chan = 0;
   p->killed = 0;
@@ -442,6 +451,39 @@ scheduler(void)
     intr_off();
 
     int found = 0;
+#ifdef SCHED_FCFS
+    struct proc *earliest = 0;
+    for (p = proc; p < &proc[NPROC]; p++) {
+      acquire(&p->lock);
+      if (p->state == RUNNABLE) {
+        if (earliest == 0 || p->ctime < earliest->ctime ||
+            (p->ctime == earliest->ctime && p->pid < earliest->pid)) {
+          if (earliest != 0)
+            release(&earliest->lock);
+          earliest = p;
+          continue;
+        }
+      }
+      release(&p->lock);
+    }
+    if (earliest != 0) {
+      // Switch to chosen process.  It is the process's job
+      // to release its lock and then reacquire it
+      // before jumping back to us.
+      earliest->state = RUNNING;
+      c->proc = earliest;
+      swtch(&c->context, &earliest->context);
+
+      // Don't re-enable interrupts on release.
+      mycpu()->intena = 0;
+
+      // Process is done running for now.
+      // It should have changed its p->state before coming back.
+      c->proc = 0;
+      release(&earliest->lock);
+      found = 1;
+    }
+#else
     for (p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
       if (p->state == RUNNABLE) {
@@ -462,6 +504,7 @@ scheduler(void)
       }
       release(&p->lock);
     }
+#endif
     if (found == 0) {
       // nothing to run; stop running on this core until an interrupt.
       asm volatile("wfi");
