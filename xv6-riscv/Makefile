@@ -153,6 +153,7 @@ UPROGS=\
 	$U/_sync\
 	$U/_find\
 	$U/_getppidtest\
+	$U/_uptime\
 
 fs.img: mkfs/mkfs README $(UPROGS)
 	mkfs/mkfs fs.img README $(UPROGS)
