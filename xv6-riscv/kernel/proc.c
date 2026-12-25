@@ -621,6 +621,19 @@ kkill(int pid)
   return -1;
 }
 
+int
+kgetppid(void)
+{
+  struct proc *p = myproc();
+  int ppid = 0;
+
+  acquire(&wait_lock);
+  if (p->parent)
+    ppid = p->parent->pid;
+  release(&wait_lock);
+  return ppid;
+}
+
 void
 setkilled(struct proc *p)
 {
