@@ -15,6 +15,13 @@ main()
     printkinit();
     printk("\n");
     printk("xv6 kernel is booting\n");
+#if defined(SCHED_FCFS)
+    printk("Scheduler: FCFS\n");
+#elif defined(SCHED_PRIORITY)
+    printk("Scheduler: Priority (Preemptive)\n");
+#else
+    printk("Scheduler: Round Robin\n");
+#endif
     printk("\n");
     kinit();            // physical page allocator
     kvminit();          // create kernel page table

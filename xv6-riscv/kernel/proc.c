@@ -17,6 +17,10 @@ struct proc *initproc;
 int nextpid = 1;
 struct spinlock pid_lock;
 
+#ifdef SCHED_PRIORITY
+static uint64 sched_seq = 1;
+#endif
+
 extern void forkret(void);
 static void freeproc(struct proc *p);
 
@@ -112,6 +116,13 @@ static struct proc *
 allocproc(void)
 {
   struct proc *p;
+  uint ctime;
+
+  // Read ticks before acquiring p->lock to respect lock ordering
+  // (clockintr acquires tickslock before wakeup acquires p->lock).
+  acquire(&tickslock);
+  ctime = ticks;
+  release(&tickslock);
 
   for (p = proc; p < &proc[NPROC]; p++) {
     acquire(&p->lock);
@@ -126,6 +137,9 @@ allocproc(void)
 found:
   p->pid = allocpid();
   p->state = USED;
+  p->ctime = ctime;
+  p->priority = DEFAULT_PRIORITY;
+  p->last_sched = 0;
 
   // Allocate a trapframe page.
   if ((p->trapframe = (struct trapframe *)kalloc()) == 0) {
@@ -165,6 +179,9 @@ freeproc(struct proc *p)
   p->pagetable = 0;
   p->sz = 0;
   p->pid = 0;
+  p->ctime = 0;
+  p->priority = 0;
+  p->last_sched = 0;
   p->name[0] = 0;
   p->chan = 0;
   p->killed = 0;
@@ -260,14 +277,20 @@ growproc(int n)
 int
 kfork(void)
 {
-  int i, pid;
+  int i, pid, parent_prio;
   struct proc *np;
   struct proc *p = myproc();
+
+  // Read parent priority before allocproc() to avoid holding two proc locks.
+  acquire(&p->lock);
+  parent_prio = p->priority;
+  release(&p->lock);
 
   // Allocate process.
   if ((np = allocproc()) == 0) {
     return -1;
   }
+  np->priority = parent_prio;
 
   // Copy user memory from parent to child.
   if (uvmcopy(p->pagetable, np->pagetable, p->sz) < 0) {
@@ -444,6 +467,80 @@ scheduler(void)
     intr_off();
 
     int found = 0;
+#if defined(SCHED_FCFS)
+    struct proc *earliest = 0;
+    for (p = proc; p < &proc[NPROC]; p++) {
+      acquire(&p->lock);
+      if (p->state == RUNNABLE) {
+        if (earliest == 0 || p->ctime < earliest->ctime ||
+            (p->ctime == earliest->ctime && p->pid < earliest->pid)) {
+          if (earliest != 0)
+            release(&earliest->lock);
+          earliest = p;
+          continue;
+        }
+      }
+      release(&p->lock);
+    }
+    if (earliest != 0) {
+      // Switch to chosen process.  It is the process's job
+      // to release its lock and then reacquire it
+      // before jumping back to us.
+      earliest->state = RUNNING;
+      c->proc = earliest;
+      swtch(&c->context, &earliest->context);
+
+      // Don't re-enable interrupts on release.
+      mycpu()->intena = 0;
+
+      // Process is done running for now.
+      // It should have changed its p->state before coming back.
+      c->proc = 0;
+      release(&earliest->lock);
+      found = 1;
+    }
+#elif defined(SCHED_PRIORITY)
+    struct proc *highest = 0;
+    for (p = proc; p < &proc[NPROC]; p++) {
+      acquire(&p->lock);
+      if (p->state == RUNNABLE) {
+        if (highest == 0 ||
+            p->priority > highest->priority ||
+            (p->priority == highest->priority &&
+             (p->last_sched < highest->last_sched ||
+              (p->last_sched == highest->last_sched &&
+               (p->ctime < highest->ctime ||
+                (p->ctime == highest->ctime && p->pid < highest->pid)))))) {
+          if (highest != 0)
+            release(&highest->lock);
+          highest = p;
+          continue;
+        }
+      }
+      release(&p->lock);
+    }
+    if (highest != 0) {
+      // Record scheduling turn for fair Round Robin among equal priorities.
+      highest->last_sched =
+          __atomic_fetch_add(&sched_seq, 1, __ATOMIC_RELAXED);
+
+      // Switch to chosen process.  It is the process's job
+      // to release its lock and then reacquire it
+      // before jumping back to us.
+      highest->state = RUNNING;
+      c->proc = highest;
+      swtch(&c->context, &highest->context);
+
+      // Don't re-enable interrupts on release.
+      mycpu()->intena = 0;
+
+      // Process is done running for now.
+      // It should have changed its p->state before coming back.
+      c->proc = 0;
+      release(&highest->lock);
+      found = 1;
+    }
+#else
     for (p = proc; p < &proc[NPROC]; p++) {
       acquire(&p->lock);
       if (p->state == RUNNABLE) {
@@ -464,6 +561,7 @@ scheduler(void)
       }
       release(&p->lock);
     }
+#endif
     if (found == 0) {
       // nothing to run; stop running on this core until an interrupt.
       asm volatile("wfi");
@@ -757,4 +855,87 @@ getptable(int nproc, uint64 addr)
       return 0;
   }
   return 1;
+}
+
+// Return 1 if any RUNNABLE process has strictly higher priority than cur.
+// Caller must not hold any proc lock.
+int
+has_higher_priority_runnable(struct proc *cur)
+{
+  struct proc *p;
+  int cur_prio;
+
+  if (cur == 0)
+    return 0;
+
+  acquire(&cur->lock);
+  cur_prio = cur->priority;
+  release(&cur->lock);
+
+  for (p = proc; p < &proc[NPROC]; p++) {
+    acquire(&p->lock);
+    if (p->state == RUNNABLE && p->priority > cur_prio) {
+      release(&p->lock);
+      return 1;
+    }
+    release(&p->lock);
+  }
+  return 0;
+}
+
+// Set the priority of process pid (or calling process if pid == 0).
+// Returns 0 on success, -1 on invalid priority or unknown pid.
+int
+ksetpriority(int pid, int priority)
+{
+  struct proc *p;
+  int target_pid = pid;
+
+  if (priority < MIN_PRIORITY || priority > MAX_PRIORITY)
+    return -1;
+  if (target_pid < 0)
+    return -1;
+  if (target_pid == 0)
+    target_pid = myproc()->pid;
+
+  for (p = proc; p < &proc[NPROC]; p++) {
+    acquire(&p->lock);
+    if (p->state != UNUSED && p->pid == target_pid) {
+      p->priority = priority;
+      release(&p->lock);
+#ifdef SCHED_PRIORITY
+      // Immediately preempt if a higher-priority process is now runnable.
+      if (has_higher_priority_runnable(myproc()))
+        yield();
+#endif
+      return 0;
+    }
+    release(&p->lock);
+  }
+  return -1;
+}
+
+// Get the priority of process pid (or calling process if pid == 0).
+// Returns priority (>= 0) on success, -1 if process not found.
+int
+kgetpriority(int pid)
+{
+  struct proc *p;
+  int target_pid = pid;
+
+  if (target_pid < 0)
+    return -1;
+  if (target_pid == 0)
+    target_pid = myproc()->pid;
+
+  for (p = proc; p < &proc[NPROC]; p++) {
+    acquire(&p->lock);
+    if (p->state != UNUSED && p->pid == target_pid) {
+      int prio = p->priority;
+      release(&p->lock);
+      return prio;
+    }
+    release(&p->lock);
+  }
+  return -1;
 }

@@ -81,9 +81,20 @@ usertrap(void)
   if (killed(p))
     kexit(-1);
 
-  // give up the CPU if this is a timer interrupt.
+  // Preemption handling:
+  // - FCFS: non-preemptive (do not yield on interrupts).
+  // - PRIORITY: yield on timer tick, or on external device interrupt if a
+  //   higher-priority process became runnable.
+  // - RR: yield on timer tick.
+#if defined(SCHED_FCFS)
+  (void)which_dev;
+#elif defined(SCHED_PRIORITY)
+  if (which_dev == 2 || (which_dev == 1 && has_higher_priority_runnable(p)))
+    yield();
+#else
   if (which_dev == 2)
     yield();
+#endif
 
   prepare_return();
 
@@ -153,9 +164,22 @@ kerneltrap()
     panic("kerneltrap");
   }
 
-  // give up the CPU if this is a timer interrupt.
+  // Preemption handling:
+  // - FCFS: non-preemptive (do not yield on interrupts).
+  // - PRIORITY: yield on timer tick, or on external device interrupt if a
+  //   higher-priority process became runnable.
+  // - RR: yield on timer tick.
+#if defined(SCHED_FCFS)
+  (void)which_dev;
+#elif defined(SCHED_PRIORITY)
+  if (myproc() != 0 &&
+      (which_dev == 2 ||
+       (which_dev == 1 && has_higher_priority_runnable(myproc()))))
+    yield();
+#else
   if (which_dev == 2 && myproc() != 0)
     yield();
+#endif
 
   // the yield() may have caused some traps to occur,
   // so restore trap registers for use by kernelvec.S's sepc instruction.
