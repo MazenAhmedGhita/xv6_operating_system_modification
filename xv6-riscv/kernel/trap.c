@@ -81,9 +81,13 @@ usertrap(void)
   if (killed(p))
     kexit(-1);
 
-  // give up the CPU if this is a timer interrupt.
+  // give up the CPU if this is a timer interrupt (disabled for non-preemptive FCFS).
+#ifndef SCHED_FCFS
   if (which_dev == 2)
     yield();
+#else
+  (void)which_dev;
+#endif
 
   prepare_return();
 
@@ -153,9 +157,13 @@ kerneltrap()
     panic("kerneltrap");
   }
 
-  // give up the CPU if this is a timer interrupt.
+  // give up the CPU if this is a timer interrupt (disabled for non-preemptive FCFS).
+#ifndef SCHED_FCFS
   if (which_dev == 2 && myproc() != 0)
     yield();
+#else
+  (void)which_dev;
+#endif
 
   // the yield() may have caused some traps to occur,
   // so restore trap registers for use by kernelvec.S's sepc instruction.
