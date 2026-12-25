@@ -10,7 +10,7 @@ usage(void)
   printf("Usage: find <directory> <filename>\n");
 }
 
-static void
+static int
 find(char *path, char *target)
 {
   char buf[512], *p;
@@ -20,25 +20,25 @@ find(char *path, char *target)
 
   if ((fd = open(path, O_RDONLY)) < 0) {
     fprintf(2, "find: cannot open %s\n", path);
-    return;
+    return -1;
   }
 
   if (fstat(fd, &st) < 0) {
     fprintf(2, "find: cannot stat %s\n", path);
     close(fd);
-    return;
+    return -1;
   }
 
   if (st.type != T_DIR) {
     fprintf(2, "find: %s is not a directory\n", path);
     close(fd);
-    return;
+    return -1;
   }
 
   if (strlen(path) + 1 + DIRSIZ + 1 > sizeof(buf)) {
     fprintf(2, "find: path too long\n");
     close(fd);
-    return;
+    return -1;
   }
 
   strcpy(buf, path);
@@ -69,6 +69,7 @@ find(char *path, char *target)
   }
 
   close(fd);
+  return 0;
 }
 
 int
@@ -85,7 +86,8 @@ main(int argc, char *argv[])
     exit(1);
   }
 
-  find(argv[1], argv[2]);
+  if (find(argv[1], argv[2]) < 0)
+    exit(1);
   exit(0);
 }
 
