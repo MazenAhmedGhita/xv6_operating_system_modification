@@ -82,10 +82,14 @@ CFLAGS += -I.
 CFLAGS += $(shell $(CC) -fno-stack-protector -E -x c /dev/null >/dev/null 2>&1 && echo -fno-stack-protector)
 
 # Scheduling policy selection (FCFS, PRIORITY, or RR)
+ifdef SCHED
+SCHEDULER := $(SCHED)
+endif
 ifndef SCHEDULER
 SCHEDULER := PRIORITY
 endif
-CFLAGS += -DSCHED_$(SCHEDULER)
+SCHEDULER_UPPER := $(shell echo $(SCHEDULER) | tr '[:lower:]' '[:upper:]')
+CFLAGS += -DSCHED_$(SCHEDULER_UPPER)
 
 # Disable PIE when possible (for Ubuntu 16.10 toolchain)
 ifneq ($(shell $(CC) -dumpspecs 2>/dev/null | grep -e '[^f]no-pie'),)
@@ -208,6 +212,18 @@ check-qemu-version:
 		exit 1; \
 	fi
 
-.PHONY: fmt
+.PHONY: fmt fcfs priority rr
 fmt:
 	clang-format -i $(wildcard kernel/*.[ch] user/*.[ch] mkfs/*.c)
+
+fcfs:
+	$(MAKE) clean
+	$(MAKE) SCHEDULER=FCFS CPUS=$(CPUS) qemu
+
+priority:
+	$(MAKE) clean
+	$(MAKE) SCHEDULER=PRIORITY CPUS=$(CPUS) qemu
+
+rr:
+	$(MAKE) clean
+	$(MAKE) SCHEDULER=RR CPUS=$(CPUS) qemu
